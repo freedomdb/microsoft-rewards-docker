@@ -112,7 +112,7 @@ test('dashboard 的未知配额优先于 earn 中可能残留的已知配额', a
   try {
     const info = await rewardsApi.getRewardsInfo(1);
     assert.deepEqual(info.pc, { progress: 3, max: 45 });
-    assert.equal(info.searchTier.code, 'unknown');
+    assert.equal(info.searchTier.code, 'official');
   } finally {
     networkClient.request = origRequest;
   }

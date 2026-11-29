@@ -18,8 +18,9 @@ export function webIdentityKey(cookie = '') {
 }
 
 /**
- * 中国大陆 Rewards 搜索等级配额：会员 15、银牌 30、金牌 60。
- * 未知值仍然保留官网原始配额，不用固定等级覆盖。
+ * 搜索等级配额：中国大陆等级会员 15、银牌 30、金牌 60 保留命名；
+ * 其余正数（美区 50、国区 200 等）一律认官网返回的实际配额，
+ * 按官网 max 执行，进度停滞由搜索停滞守卫兜底，不再因不在档位表内而跳过。
  */
 export function searchTierFromMax(max) {
   const quota = Number(max);
@@ -27,7 +28,7 @@ export function searchTierFromMax(max) {
   if (quota === 15) return { code: 'member', label: '会员', max: 15 };
   if (quota === 30) return { code: 'silver', label: '银牌', max: 30 };
   if (quota === 60) return { code: 'gold', label: '金牌', max: 60 };
-  return { code: 'unknown', label: '未知等级', max: quota };
+  return { code: 'official', label: '官网配额', max: quota };
 }
 
 export function extractAccountDisplayName(payload) {

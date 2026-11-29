@@ -89,7 +89,7 @@ test('网页响应瞬时异常不会被持久化为硬性 Cookie 失效阻断', 
   assert.equal(account.authDiagnosis.cookieTransient, true);
 });
 
-test('PC 搜索只接受官网返回的 15/30/60 等级配额', async (t) => {
+test('PC 搜索接受官网返回的真实配额（等级表内外均可）', async (t) => {
   const taskManager = new TaskManager();
   const originalGetRewardsInfo = rewardsApi.getRewardsInfo;
   const originalGetSearchQuota = rewardsApi.getSearchQuota;
@@ -112,9 +112,9 @@ test('PC 搜索只接受官网返回的 15/30/60 等级配额', async (t) => {
     webBalance: 0
   });
   rewardsApi.getSearchQuota = async () => null;
-  const unknown = await taskManager.getSearchReadiness(account);
-  assert.equal(unknown.ok, false);
-  assert.match(unknown.reason, /未知搜索配额 45/);
+  const official = await taskManager.getSearchReadiness(account);
+  assert.equal(official.ok, true);
+  assert.deepEqual(official.tier, { code: 'official', label: '官网配额', max: 45 });
 
   rewardsApi.getRewardsInfo = async () => ({ pc: null, webBalance: 0 });
   rewardsApi.getSearchQuota = async () => null;

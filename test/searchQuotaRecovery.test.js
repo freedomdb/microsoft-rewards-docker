@@ -96,18 +96,18 @@ test('任务执行在官网暂时不可读时只使用当天已确认的官方�
   assert.equal(cached.source, 'cache');
   assert.deepEqual(cached.pc, { progress: 3, max: 30 });
 
-  const unknown = await manager.resolveSearchQuota(account, {
+  const official = await manager.resolveSearchQuota(account, {
     pc: { progress: 0, max: 45 }
   }, {
     probeMissing: false,
     useCache: true,
     persist: false
   });
-  assert.equal(unknown.ok, false);
-  assert.match(unknown.reason, /未知搜索配额 45/);
+  assert.equal(official.ok, true);
+  assert.deepEqual(official.pc, { progress: 0, max: 45 });
 });
 
-test('未知配额会先重试，恢复为标准等级后才继续搜索', async (t) => {
+test('配额缺失时先重试，读到官方配额后才继续搜索', async (t) => {
   const accountId = 'acc_quota_unknown_retry';
   configManager.upsertAccount({
     id: accountId,
@@ -128,7 +128,7 @@ test('未知配额会先重试，恢复为标准等级后才继续搜索', async
 
   const account = configManager.findAccount(accountId);
   const result = await manager.resolveSearchQuota(account, {
-    pc: { progress: 3, max: 45 }
+    pc: null
   }, {
     attempts: 2,
     retryDelaysMs: [0],
