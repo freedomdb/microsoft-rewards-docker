@@ -744,9 +744,9 @@ class BrowserManager extends EventEmitter {
       turbo = false
     } = options;
     const isTurbo = turbo === true;
-    const totalSearches = Math.max(1, Math.min(Math.ceil(neededPoints / 3), 100));
+    const totalSearches = Math.max(1, Math.min(Math.ceil(neededPoints / 5), 50));
     // 本轮目标进度：起始进度 + 待补分。每次搜索后回读官网进度，达标立即收尾，
-    // 不再按 +3 的估算次数硬跑（实际 +5 的账号会多搜近一倍）。
+    // 按 +5/次估算计划次数，回读达标即收尾。
     const targetProgress = Number.isFinite(Number(initialProgress))
       ? Number(initialProgress) + Number(neededPoints)
       : null;

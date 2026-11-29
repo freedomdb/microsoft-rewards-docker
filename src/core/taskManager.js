@@ -2867,9 +2867,9 @@ export class TaskManager {
     // 与拟人模式共用同一套停滞保护
     const stagnation = new SearchStagnationGuard(stagnantLimit);
     stagnation.observe(Number(curSearch) || 0);
-    // 计划次数按每次 +3 分估算只作上限（实际 +5 的账号靠回读达标提前收尾）；
+    // 计划次数按每次 +5 分估算只作上限（靠回读达标提前收尾）；
     // 旧实现写死最多 7 次（21 分），轻量模式下永远打不满搜索任务。
-    const searchCount = Math.max(1, Math.min(Math.ceil(neededPoints / 3), 100));
+    const searchCount = Math.max(1, Math.min(Math.ceil(neededPoints / 5), 50));
     // 与拟人模式共用全局搜索节奏，并同样受 40 分钟搜索预算约束
     const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
     const wantedIntervalSec = isTurbo ? 2 : clamp(Number(globalCfg.tasks?.searchIntervalSec ?? 60) || 60, 60, 120);
