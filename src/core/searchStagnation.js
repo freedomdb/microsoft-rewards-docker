@@ -61,3 +61,13 @@ export class SearchStagnationGuard {
     this.stagnantCount = 0;
   }
 }
+
+/**
+ * 官网进度是否已达到本轮目标。
+ * 只认回读到的真实进度：入参缺失或任一非有限数都判未达标，不做本地估算。
+ */
+export function searchTargetReached(official, target) {
+  const o = official == null ? NaN : Number(official);
+  const t = target == null ? NaN : Number(target);
+  return Number.isFinite(o) && Number.isFinite(t) && o >= t;
+}

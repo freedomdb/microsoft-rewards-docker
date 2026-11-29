@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 const {
   SearchStagnationGuard,
   normalizeStagnantLimit,
+  searchTargetReached,
   STAGNANT_LIMIT_DEFAULT,
   STAGNANT_LIMIT_MAX
 } = await import('../src/core/searchStagnation.js');
@@ -60,4 +61,15 @@ test('阈值会被夹到合法区间', () => {
   assert.equal(normalizeStagnantLimit('abc'), STAGNANT_LIMIT_DEFAULT);
   assert.equal(normalizeStagnantLimit(undefined), STAGNANT_LIMIT_DEFAULT);
   assert.equal(normalizeStagnantLimit(7), STAGNANT_LIMIT_MAX);
+});
+
+test('searchTargetReached 只认回读到的真实进度', () => {
+  assert.equal(searchTargetReached(45, 45), true);
+  assert.equal(searchTargetReached(50, 45), true);
+  assert.equal(searchTargetReached(44, 45), false);
+  assert.equal(searchTargetReached(null, 45), false);
+  assert.equal(searchTargetReached(45, null), false);
+  assert.equal(searchTargetReached(undefined, undefined), false);
+  assert.equal(searchTargetReached(NaN, 45), false);
+  assert.equal(searchTargetReached(45, Infinity), false);
 });

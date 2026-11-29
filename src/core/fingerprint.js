@@ -17,10 +17,17 @@
  * 是代价最小的自洽选择。
  */
 
-// 与镜像内 chromium 的主版本保持一致（当前镜像为 156）。
-// 升级基础镜像后如果这里落后了，启动时会打印提醒，不会静默产生版本矛盾。
-export const CHROME_MAJOR = '156';
+// 兜底 Chromium 主版本：仅用于无浏览器实例的纯 HTTP 路径，或启动时探测真实版本失败时。
+// 浏览器路径启动后会读 browser.version() 动态对齐（见 buildPcUserAgent 等构建函数），
+// 这里只需跟随当前打包的 Chromium 大版本粗略同步，不再是身份的唯一真相。
+export const CHROME_MAJOR = '158';
 export const CHROME_FULL = `${CHROME_MAJOR}.0.0.0`;
+
+/** 把外部传入的主版本清洗成纯数字串，非法值回退兜底常量。 */
+function normalizeMajor(major) {
+  const s = major == null ? '' : String(major).trim();
+  return /^\d+$/.test(s) ? s : CHROME_MAJOR;
+}
 
 export const PLATFORM = {
   // navigator.platform 的取值
@@ -34,9 +41,14 @@ export const PLATFORM = {
   bitness: '64'
 };
 
-/** PC 端浏览器 UA */
-export const PC_USER_AGENT =
-  `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_FULL} Safari/537.36`;
+/** 按主版本生成 PC 端浏览器 UA（缺省用兜底常量） */
+export function buildPcUserAgent(major = CHROME_MAJOR) {
+  const resolved = normalizeMajor(major);
+  return `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${resolved}.0.0.0 Safari/537.36`;
+}
+
+/** PC 端浏览器 UA（静态兜底版，纯 HTTP 路径用） */
+export const PC_USER_AGENT = buildPcUserAgent();
 
 /** 移动端 / App 端 UA（保持不变，那是另一条真实存在的通道） */
 export const MOBILE_USER_AGENT =
@@ -48,24 +60,31 @@ export const APP_ID = `SAAndroid/${APP_VERSION}`;
 export const APP_USER_AGENT =
   `Mozilla/5.0 (Linux; Android 16; Redmi K20 Pro Build/BP4A.251205.006; ) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/144.0.7559.132 Mobile Safari/537.36 BingSapphire/${APP_VERSION}`;
 
-/** Sec-CH-UA 请求头，与上面的 UA 版本严格对应 */
-export const SEC_CH_UA =
-  `"Google Chrome";v="${CHROME_MAJOR}", "Chromium";v="${CHROME_MAJOR}", "Not?A_Brand";v="24"`;
+/** 按主版本生成 Sec-CH-UA 请求头，与同版本 UA 严格对应 */
+export function buildSecChUa(major = CHROME_MAJOR) {
+  const resolved = normalizeMajor(major);
+  return `"Google Chrome";v="${resolved}", "Chromium";v="${resolved}", "Not?A_Brand";v="24"`;
+}
+
+/** Sec-CH-UA 请求头（静态兜底版，纯 HTTP 路径用） */
+export const SEC_CH_UA = buildSecChUa();
 
 /** 供 CDP Emulation.setUserAgentOverride 使用的元数据（决定 Sec-CH-UA* 与 userAgentData） */
-export function buildUserAgentMetadata() {
+export function buildUserAgentMetadata(major = CHROME_MAJOR) {
+  const resolved = normalizeMajor(major);
+  const fullVersion = `${resolved}.0.0.0`;
   return {
     brands: [
-      { brand: 'Google Chrome', version: CHROME_MAJOR },
-      { brand: 'Chromium', version: CHROME_MAJOR },
+      { brand: 'Google Chrome', version: resolved },
+      { brand: 'Chromium', version: resolved },
       { brand: 'Not?A_Brand', version: '24' }
     ],
     fullVersionList: [
-      { brand: 'Google Chrome', version: CHROME_FULL },
-      { brand: 'Chromium', version: CHROME_FULL },
+      { brand: 'Google Chrome', version: fullVersion },
+      { brand: 'Chromium', version: fullVersion },
       { brand: 'Not?A_Brand', version: '24.0.0.0' }
     ],
-    fullVersion: CHROME_FULL,
+    fullVersion,
     platform: PLATFORM.userAgentData,
     platformVersion: PLATFORM.platformVersion,
     architecture: PLATFORM.architecture,

@@ -11,7 +11,7 @@ import rewardsApi from './api.js';
 import configManager from '../config.js';
 import { browserSlotLock } from './contextLock.js';
 import { readBrowserSession, writeBrowserSession } from './browserSession.js';
-import { SearchStagnationGuard } from './searchStagnation.js';
+import { SearchStagnationGuard, searchTargetReached } from './searchStagnation.js';
 import { cookieValue } from './accountIdentity.js';
 import {
   isQuestSubtaskCompleted,
@@ -27,7 +27,10 @@ import {
   resolveQuestFailureCooldown,
   questVerificationAttempts,
   resolveQuestKind,
-  selectQuestSubtaskDepth
+  selectQuestSubtaskDepth,
+  QUEST_GATE_KEY,
+  buildQuestGateUpdate,
+  questGateUntil
 } from './questStatus.js';
 import {
   SPECIAL_ACTIVITIES,
@@ -36,10 +39,10 @@ import {
 } from './specialActivities.js';
 import { withTimeout } from '../fsUtil.js';
 import {
-  PC_USER_AGENT,
-  SEC_CH_UA,
   PLATFORM,
   CHROME_MAJOR,
+  buildPcUserAgent,
+  buildSecChUa,
   buildUserAgentMetadata
 } from './fingerprint.js';
 import { findChromiumExecutable } from './chromiumExecutable.js';
@@ -239,11 +242,15 @@ class BrowserManager extends EventEmitter {
         browser = await launch(false);
       }
 
-      // 镜像里的 Chromium 主版本如果和指纹常量脱节，这里提醒维护者同步，
-      // 否则会重新出现「UA 版本 ≠ 真实引擎版本」的矛盾。
-      const realMajor = String(browser.version() || '').split('.')[0];
+      // 指纹版本以真实引擎为准：启动后读 browser.version() 的主版本，
+      // 本次会话的 UA / Sec-CH-UA / userAgentMetadata 全部按它生成，
+      // 避免再出现「UA 版本 ≠ 真实引擎版本」的矛盾；读不到时回退兜底常量。
+      const parsedMajor = String(browser.version() || '').split('.')[0];
+      const realMajor = /^\d+$/.test(parsedMajor) ? parsedMajor : '';
+      const effectiveMajor = realMajor || CHROME_MAJOR;
+      this.resolvedChromeMajor = effectiveMajor;
       if (realMajor && realMajor !== CHROME_MAJOR) {
-        logger.log('🟡', `镜像内 Chromium 主版本为 ${realMajor}，但指纹常量 CHROME_MAJOR=${CHROME_MAJOR}，建议同步更新 src/core/fingerprint.js`);
+        logger.log('ℹ️', `检测到 Chromium 主版本为 ${realMajor}（兜底常量为 ${CHROME_MAJOR}），已按真实版本对齐指纹`);
       }
 
       // 复用该账号上一轮的浏览器会话（Cookie + localStorage）。
@@ -267,7 +274,7 @@ class BrowserManager extends EventEmitter {
       }
 
       const context = await browser.newContext({
-        userAgent: PC_USER_AGENT,
+        userAgent: buildPcUserAgent(effectiveMajor),
         viewport: { width: 1366, height: 768 },
         locale: 'zh-CN',
         timezoneId: 'Asia/Shanghai',
@@ -275,7 +282,7 @@ class BrowserManager extends EventEmitter {
         // 不补的话 UA 说 Chrome/150 而 Sec-CH-UA 说真实版本，等于自相矛盾。
         extraHTTPHeaders: {
           'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
-          'sec-ch-ua': SEC_CH_UA,
+          'sec-ch-ua': buildSecChUa(effectiveMajor),
           'sec-ch-ua-mobile': '?0',
           'sec-ch-ua-platform': PLATFORM.clientHint
         },
@@ -365,12 +372,12 @@ class BrowserManager extends EventEmitter {
     try {
       const cdp = await context.newCDPSession(page);
       await cdp.send('Emulation.setUserAgentOverride', {
-        userAgent: PC_USER_AGENT,
+        userAgent: buildPcUserAgent(this.resolvedChromeMajor || CHROME_MAJOR),
         // 注意：CDP 的 acceptLanguage 是「语言列表」，不能带 q 权重，
         // 否则 navigator.languages 会变成 ["zh-CN","zh;q=0.9"] 这种畸形值。
         acceptLanguage: 'zh-CN,zh',
         platform: PLATFORM.navigator,
-        userAgentMetadata: buildUserAgentMetadata()
+        userAgentMetadata: buildUserAgentMetadata(this.resolvedChromeMajor || CHROME_MAJOR)
       });
       // 保持会话引用，避免被回收后覆盖失效
       if (!this.cdpSessions) this.cdpSessions = [];
@@ -481,14 +488,34 @@ class BrowserManager extends EventEmitter {
 
     if (!hasExistingQuery) {
       if (!query) throw new Error('缺少搜索关键词');
-      const searchInputSelector = '#sb_form_q';
-      await page.waitForSelector(searchInputSelector, { timeout: 10000 });
-      await humanClick(page.locator(searchInputSelector), { page });
-      await this.delay(200);
-      await page.fill(searchInputSelector, '');
-      await humanType(page, query, { minDelay: 45, maxDelay: 105 });
-      await this.delay(350);
-      await page.keyboard.press('Enter');
+      const searchInputSelector = '#sb_form_q, input[name="q"], textarea[name="q"]';
+      let searchInputReady = true;
+      try {
+        await page.waitForSelector(searchInputSelector, { state: 'visible', timeout: 20000 });
+      } catch {
+        searchInputReady = false;
+      }
+      if (!searchInputReady) {
+        // 首页渲染慢一拍时先重载再等一轮，还等不到就降级直达结果页，
+        // 不让整段真机搜索因为一个搜索框超时被降级成轻量模式。
+        await page.reload({ waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => {});
+        try {
+          await page.waitForSelector(searchInputSelector, { state: 'visible', timeout: 20000 });
+          searchInputReady = true;
+        } catch {}
+      }
+      if (searchInputReady) {
+        const searchInput = page.locator(searchInputSelector).first();
+        await humanClick(searchInput, { page });
+        await this.delay(200);
+        await searchInput.fill('');
+        await humanType(page, query, { minDelay: 45, maxDelay: 105 });
+        await this.delay(350);
+        await page.keyboard.press('Enter');
+      } else {
+        logger.log('🟡', '必应首页搜索框两次等待均未出现，本次改为直达搜索结果页', '', logAccountName);
+        await page.goto(`https://cn.bing.com/search?q=${encodeURIComponent(query)}`, { waitUntil: 'domcontentloaded', timeout: 25000 });
+      }
     }
 
     const submitted = await Promise.race([
@@ -718,6 +745,11 @@ class BrowserManager extends EventEmitter {
     } = options;
     const isTurbo = turbo === true;
     const totalSearches = Math.max(1, Math.min(Math.ceil(neededPoints / 3), 20));
+    // 本轮目标进度：起始进度 + 待补分。每次搜索后回读官网进度，达标立即收尾，
+    // 不再按 +3 的估算次数硬跑（实际 +5 的账号会多搜近一倍）。
+    const targetProgress = Number.isFinite(Number(initialProgress))
+      ? Number(initialProgress) + Number(neededPoints)
+      : null;
 
     // 停滞保护：连续 N 次搜索官网进度都不涨，说明搜索额度已到顶或账号正在被限流，
     // 继续搜只会白白增加风控暴露面。达到阈值就主动停手，把本轮当部分完成收尾。
@@ -750,14 +782,15 @@ class BrowserManager extends EventEmitter {
     }
 
     if (isTurbo) {
-      logger.log('⚡', `[极速模式] 启动真机快速搜索：需补足 ${neededPoints} 分 → ${totalSearches} 次搜索，间隔 2~3 秒，预计约 ${(totalSearches * 4 / 60).toFixed(1)} 分钟`, '', accName);
+      logger.log('⚡', `[极速模式] 启动真机快速搜索：需补足 ${neededPoints} 分 → 最多 ${totalSearches} 次搜索，间隔 2~3 秒，预计约 ${(totalSearches * 4 / 60).toFixed(1)} 分钟`, '', accName);
     } else {
-    logger.log('🖥️', `启动 Playwright 拟人真机搜索：需补足 ${neededPoints} 分 → ${totalSearches} 次搜索，间隔 ${intervalSec} 秒 + 0~${jitterSec} 秒浮动，预计约 ${(estimatedSec/60).toFixed(0)} 分钟（最长 ${(worstSec/60).toFixed(0)} 分钟，上限 40 分钟）`, '', accName);
+    logger.log('🖥️', `启动 Playwright 拟人真机搜索：需补足 ${neededPoints} 分 → 最多 ${totalSearches} 次搜索，间隔 ${intervalSec} 秒 + 0~${jitterSec} 秒浮动，预计约 ${(estimatedSec/60).toFixed(0)} 分钟（最长 ${(worstSec/60).toFixed(0)} 分钟，上限 40 分钟）`, '', accName);
     }
 
     this.shouldStop = false;
     let completed = 0;
     let stoppedByStagnation = false;
+    let targetReached = false;
     let lastOfficialProgress = Number.isFinite(Number(initialProgress)) ? Number(initialProgress) : null;
     let lastSearchResult = null;
 
@@ -827,6 +860,10 @@ class BrowserManager extends EventEmitter {
             delta = official - lastOfficialProgress;
             lastOfficialProgress = official;
           }
+          if (searchTargetReached(official, targetProgress)) {
+            targetReached = true;
+            logger.log('🎉', `官网进度已达目标 ${targetProgress} 分，搜索打满，正常收尾`, '', accName);
+          }
           const result = stagnation.observe(official);
           if (result.stagnant) {
             stoppedByStagnation = true;
@@ -849,7 +886,7 @@ class BrowserManager extends EventEmitter {
             });
           } catch {}
         }
-        if (stoppedByStagnation) break;
+        if (targetReached || stoppedByStagnation) break;
 
         // 如果已经是最后一次，不等待
         if (i === totalSearches - 1) break;
@@ -885,6 +922,7 @@ class BrowserManager extends EventEmitter {
         completed,
         officialProgress: lastOfficialProgress,
         stoppedByStagnation,
+        targetReached,
         lastSearchResult
       };
     } catch (e) {
@@ -1260,6 +1298,30 @@ class BrowserManager extends EventEmitter {
     const pending = (quests || []).filter(q => q && !q.done);
     if (pending.length === 0) return { attempted: 0, completed: 0, details: [], subtaskUpdates: {} };
 
+    // 时间锁门控：daily 子任务推进后会给整卡记 24h 门控（见 QUEST_GATE_KEY）。
+    // 还没到解锁时间的卡整趟跳过；全部被门控时连浏览器都不启动，避免白跑。
+    const gatedQuests = new Set();
+    for (const quest of pending) {
+      const runtimeState = quest.runtimeState && typeof quest.runtimeState === 'object'
+        ? quest.runtimeState
+        : {};
+      const gateUntil = questGateUntil(runtimeState, quest.questId || '');
+      if (gateUntil > 0) {
+        gatedQuests.add(quest);
+        const unlockTime = new Date(gateUntil).toLocaleTimeString('zh-CN', {
+          hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+        });
+        logger.log('💤', `打孔卡「${quest.title || quest.questId || '任务打孔卡'}」时间锁未到，约 ${unlockTime} 解锁，本趟跳过`, '', accName);
+      }
+    }
+    if (gatedQuests.size === pending.length) {
+      const gateUntil = Math.min(...pending.map(q => questGateUntil(
+        q.runtimeState && typeof q.runtimeState === 'object' ? q.runtimeState : {},
+        q.questId || ''
+      )));
+      return { attempted: 0, completed: 0, details: [], subtaskUpdates: {}, gated: true, gateUntil };
+    }
+
     let attempted = 0;
     let completed = 0;
     const completedSteps = [];
@@ -1273,6 +1335,7 @@ class BrowserManager extends EventEmitter {
 
       for (const quest of pending) {
         if (this.shouldStop) break;
+        if (gatedQuests.has(quest)) continue;
 
         const questName = quest.title || quest.questId || '任务打孔卡';
         this.updateState({
@@ -1292,10 +1355,16 @@ class BrowserManager extends EventEmitter {
             : {};
           const attemptedThisRun = new Set();
           let roundAttempted = 0;
+          let cachedPageProgress = null;
 
           while (!this.shouldStop && roundAttempted < 20) {
+            // 本趟内刚推进 daily 子任务会立即写门控，下一项必然还在时间锁里，直接收工。
+            if (questGateUntil(runtimeState, quest.questId || '') > 0) break;
             const subtasks = await this.scanQuestSubtasks(page);
-            const pageProgressBefore = await this.readQuestPageProgress(page, { attempts: 2 });
+            // 上一个子任务核验结束时的页面进度就是本项的起始进度，复用它省一次全量重读。
+            const pageProgressBefore = cachedPageProgress
+              || await this.readQuestPageProgress(page, { attempts: 2 });
+            cachedPageProgress = null;
             const target = subtasks.find(item => {
               if (item.completed || item.locked) return false;
               if (attemptedThisRun.has(item.key)) return false;
@@ -1349,16 +1418,22 @@ class BrowserManager extends EventEmitter {
             const targetProgressAfter = Number.isFinite(Number(afterTarget?.progress?.progress))
               ? Number(afterTarget.progress.progress)
               : null;
+            // 子任务自身证据（扫到已完成或自身进度已增）足够强时，官网进度只回读一次确认，
+            // 不再跑满轮询；证据不足时保持原轮询与 API 兜底路径不变。
+            const subtaskEvidence = (target.completed !== true && afterTarget?.completed === true)
+              || (Number.isFinite(progressBefore) && Number.isFinite(targetProgressAfter)
+                && targetProgressAfter > progressBefore);
             const verificationWait = questVerificationAttempts(actionResult);
+            const maxVerifyReads = subtaskEvidence ? 1 : verificationWait.attempts;
             let pageProgressAfter = null;
-            for (let waitAttempt = 0; waitAttempt < verificationWait.attempts; waitAttempt++) {
+            for (let waitAttempt = 0; waitAttempt < maxVerifyReads; waitAttempt++) {
               pageProgressAfter = await this.readQuestPageProgress(page, { attempts: 1 });
               const afterValue = Number(pageProgressAfter?.progress);
               if (Number.isFinite(officialProgressBefore) && Number.isFinite(afterValue)
                 && afterValue > officialProgressBefore) break;
               if (Number.isFinite(officialProgressBefore) && Number.isFinite(afterValue)
                 && afterValue === officialProgressBefore
-                && waitAttempt < verificationWait.attempts - 1) {
+                && waitAttempt < maxVerifyReads - 1) {
                 await this.delay(verificationWait.delayMs);
               }
             }
@@ -1374,6 +1449,11 @@ class BrowserManager extends EventEmitter {
               const apiProgress = await this.readOfficialQuestProgress(quest);
               if (apiProgress) officialProgressAfter = apiProgress.progress;
             }
+
+            // 核验结束时的最新进度缓存给下一个子任务当起始进度。
+            cachedPageProgress = Number.isFinite(officialProgressAfter)
+              ? { progress: officialProgressAfter, max: officialProgressMax }
+              : pageProgressAfter;
 
             const verification = evaluateQuestAdvance({
               targetCompletedBefore: target.completed === true,
@@ -1415,6 +1495,15 @@ class BrowserManager extends EventEmitter {
                 kind: target.kind,
                 verified: true
               });
+              if (daily) {
+                // daily 子任务推进 = 下一项进入 24h 时间锁：给整卡写门控，
+                // 后续运行在启动浏览器前就能整卡跳过，不再白跑。
+                subtaskUpdates[QUEST_GATE_KEY] = buildQuestGateUpdate({
+                  previous: runtimeState[QUEST_GATE_KEY] || null,
+                  questId: quest.questId || ''
+                });
+                runtimeState[QUEST_GATE_KEY] = subtaskUpdates[QUEST_GATE_KEY];
+              }
               const progressText = Number.isFinite(officialProgressAfter)
                 ? ` (总进度 ${officialProgressAfter}${officialProgressMax > 0 ? `/${officialProgressMax}` : ''})`
                 : '';
@@ -1430,7 +1519,7 @@ class BrowserManager extends EventEmitter {
               );
             }
 
-            await this.delay(rewardsApi.randomRange(1500, 3000));
+            await this.delay(rewardsApi.randomRange(600, 1200));
           }
         } catch (e) {
           logger.log('🟡', `打孔卡「${questName}」处理失败: ${e.message}`, '', accName);

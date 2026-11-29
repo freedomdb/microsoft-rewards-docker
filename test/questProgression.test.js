@@ -4,13 +4,18 @@ import assert from 'node:assert/strict';
 import {
   evaluateQuestAdvance,
   isQuestSubtaskCoolingDown,
+  buildQuestSubtaskUpdate,
   resolveQuestTargetUrl,
   classifyQuestAction,
   extractQuestSearchQuery,
   isQuestSearchTarget,
   resolveQuestFailureCooldown,
   questVerificationAttempts,
-  resolveQuestKind
+  resolveQuestKind,
+  QUEST_GATE_KEY,
+  buildQuestGateUpdate,
+  isQuestGated,
+  questGateUntil
 } from '../src/core/questStatus.js';
 
 test('打孔卡总进度未增加时，不能因页面扫描出更多子任务而判定完成', () => {
@@ -214,4 +219,28 @@ test('动作已提交但官网延迟写入时，会多回读几次而不是立�
     attempts: 3,
     delayMs: 1200
   });
+});
+
+test('整卡门控：写入后 24 小时内生效，到期自动失效', () => {
+  const now = 1_700_000_000_000;
+  const update = buildQuestGateUpdate({ previous: null, now, questId: 'quest-spotify' });
+  assert.equal(update.lastResult, 'gate');
+  assert.equal(update.cooldownUntil, now + 24 * 60 * 60 * 1000);
+  assert.equal(isQuestGated({ [QUEST_GATE_KEY]: update }, now), true);
+  assert.equal(isQuestGated({ [QUEST_GATE_KEY]: update }, now + 24 * 60 * 60 * 1000), false);
+  assert.equal(questGateUntil({ [QUEST_GATE_KEY]: update }, 'quest-spotify', now), now + 24 * 60 * 60 * 1000);
+});
+
+test('整卡门控：只锁写下它的那张卡，不误锁别的卡', () => {
+  const now = 1_700_000_000_000;
+  const state = { [QUEST_GATE_KEY]: buildQuestGateUpdate({ previous: null, now, questId: 'quest-a' }) };
+  assert.equal(questGateUntil(state, 'quest-a', now) > 0, true);
+  assert.equal(questGateUntil(state, 'quest-b', now), 0);
+  // 门控条目混在普通子任务键旁边时，普通子任务的冷却判定不受影响
+  const ordinary = buildQuestSubtaskUpdate({
+    previous: null, result: 'no-change', progressBefore: 0, progressAfter: 0,
+    verification: '', now, cooldownMs: 60_000
+  });
+  assert.equal(isQuestSubtaskCoolingDown(ordinary, now), true);
+  assert.equal(isQuestGated({ subtaskA: state[QUEST_GATE_KEY] }, now), false);
 });

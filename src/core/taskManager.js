@@ -8,7 +8,7 @@ import notifier from './notifier.js';
 import historyManager from './history.js';
 import browserManager from './browser.js';
 import { accountContextLock } from './contextLock.js';
-import { SearchStagnationGuard, normalizeStagnantLimit } from './searchStagnation.js';
+import { SearchStagnationGuard, normalizeStagnantLimit, searchTargetReached } from './searchStagnation.js';
 import {
   normalizeReportSettings,
   buildAccountRunReport,
@@ -2090,12 +2090,16 @@ export class TaskManager {
             this.recordPunchCardSteps(acc.id, questRes.details);
             result.details.push(...questRes.details.map(d => d.stepName || '完成一个子任务'));
           }
-          await this.syncAccountOfficialStatus(acc, { owned: true });
-          result.message = questRes?.completed > 0
-            ? `已推进 ${questRes.completed} 个可完成子任务`
-            : (questRes?.attempted > 0
+          if (!questRes?.gated) {
+            await this.syncAccountOfficialStatus(acc, { owned: true });
+          }
+          result.message = questRes?.gated
+            ? `打孔卡时间锁未到，约 ${new Date(questRes.gateUntil).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} 解锁`
+            : (questRes?.completed > 0
+              ? `已推进 ${questRes.completed} 个可完成子任务`
+              : (questRes?.attempted > 0
                 ? `已尝试 ${questRes.attempted} 个子任务，官网未确认进度，将短暂冷却后重试`
-                : '已刷新任务状态，当前没有可点击完成的按钮');
+                : '已刷新任务状态，当前没有可点击完成的按钮'));
         }
       }
 
@@ -2742,8 +2746,10 @@ export class TaskManager {
               } else if (questRes.attempted > 0) {
                 logger.log('🟡', `任务打孔卡已尝试 ${questRes.attempted} 项，官网未确认进度，将短暂冷却后重试`, '', accountName);
               }
-              // 无论是否推进，都同步一次官网真实状态。
-              await this.syncAccountOfficialStatus(accCfg, { owned: true });
+              // 无论是否推进，都同步一次官网真实状态；整卡被时间锁门控时本趟什么都没做，跳过同步省一趟。
+              if (!questRes.gated) {
+                await this.syncAccountOfficialStatus(accCfg, { owned: true });
+              }
             }
             this.saveStats();
           } catch (e) {
@@ -2861,7 +2867,7 @@ export class TaskManager {
     // 与拟人模式共用同一套停滞保护
     const stagnation = new SearchStagnationGuard(stagnantLimit);
     stagnation.observe(Number(curSearch) || 0);
-    // 每次搜索最多 +3 分，上限 20 次可覆盖单账号 60 分上限；
+    // 计划次数按每次 +3 分估算只作上限（实际 +5 的账号靠回读达标提前收尾）；
     // 旧实现写死最多 7 次（21 分），轻量模式下永远打不满搜索任务。
     const searchCount = Math.max(1, Math.min(Math.ceil(neededPoints / 3), 20));
     // 与拟人模式共用全局搜索节奏，并同样受 40 分钟搜索预算约束
@@ -2871,14 +2877,15 @@ export class TaskManager {
     const perSearchBudget = Math.floor((40 * 60) / searchCount);
     const intervalSec = isTurbo ? 2 : Math.max(60, Math.min(wantedIntervalSec, perSearchBudget - jitterSec));
     if (isTurbo) {
-      logger.log('⚡', `[极速轻量模式] 计划执行 ${searchCount} 次搜索请求，间隔 2~3 秒`, '', accountName);
+      logger.log('⚡', `[极速轻量模式] 最多执行 ${searchCount} 次搜索请求，间隔 2~3 秒`, '', accountName);
     } else {
-      logger.log('🔍', `[轻量模式] 计划执行 ${searchCount} 次搜索请求，间隔 ${intervalSec} 秒 + 0~${jitterSec} 秒浮动`, '', accountName);
+      logger.log('🔍', `[轻量模式] 最多执行 ${searchCount} 次搜索请求，间隔 ${intervalSec} 秒 + 0~${jitterSec} 秒浮动`, '', accountName);
     }
 
     let completed = 0;
     let lastOfficial = Number(curSearch) || 0;
     let stoppedByStagnation = false;
+    let targetReached = false;
     const usedQueries = new Set();
     for (let i = 0; i < searchCount && this.running && !this.isAccountPaused(accCfg.id); i++) {
       const word = await rewardsApi.getHotSearchWord({ exclude: usedQueries });
@@ -2907,6 +2914,13 @@ export class TaskManager {
         } catch {}
       }
 
+      // 达标即停：官网进度已到上限就正常收尾，不等停滞守卫白搜满 5 次。
+      if (typeof probeProgress === 'function' && searchTargetReached(official, maxSearch)) {
+        targetReached = true;
+        logger.log('🎉', `官网进度已达目标 ${maxSearch} 分，搜索打满，正常收尾`, '', accountName);
+        break;
+      }
+
       // 停滞保护：连续 N 次搜索官网进度不涨就停手
       if (typeof probeProgress === 'function') {
         const result = stagnation.observe(official);
@@ -2933,7 +2947,8 @@ export class TaskManager {
     return {
       completed,
       officialProgress: lastOfficial,
-      stoppedByStagnation
+      stoppedByStagnation,
+      targetReached
     };
   }
 

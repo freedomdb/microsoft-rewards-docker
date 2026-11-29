@@ -9,6 +9,8 @@ import {
   APP_VERSION,
   SEC_CH_UA,
   PLATFORM,
+  buildPcUserAgent,
+  buildSecChUa,
   buildUserAgentMetadata,
   pcPageHeaders,
   pcXhrHeaders
@@ -66,6 +68,38 @@ test('页面抓取头补齐了浏览器一定会带的字段', () => {
   assert.equal(h['upgrade-insecure-requests'], '1');
   // 调用方显式给的字段优先
   assert.equal(h['referer'], 'https://rewards.bing.com/');
+});
+
+test('构建函数按传入主版本动态生成 UA / Sec-CH-UA / metadata', () => {
+  const ua = buildPcUserAgent('160');
+  assert.ok(ua.includes('Chrome/160.0.0.0'));
+  assert.ok(!ua.includes(CHROME_FULL));
+  assert.equal(
+    buildSecChUa('160'),
+    '"Google Chrome";v="160", "Chromium";v="160", "Not?A_Brand";v="24"'
+  );
+  const meta = buildUserAgentMetadata('160');
+  assert.equal(meta.fullVersion, '160.0.0.0');
+  assert.deepEqual(meta.brands, [
+    { brand: 'Google Chrome', version: '160' },
+    { brand: 'Chromium', version: '160' },
+    { brand: 'Not?A_Brand', version: '24' }
+  ]);
+  assert.deepEqual(meta.fullVersionList, [
+    { brand: 'Google Chrome', version: '160.0.0.0' },
+    { brand: 'Chromium', version: '160.0.0.0' },
+    { brand: 'Not?A_Brand', version: '24.0.0.0' }
+  ]);
+});
+
+test('构建函数缺省与异常输入回退到兜底常量', () => {
+  assert.equal(buildPcUserAgent(), PC_USER_AGENT);
+  assert.equal(buildSecChUa(), SEC_CH_UA);
+  const fallback = buildUserAgentMetadata();
+  assert.equal(fallback.fullVersion, CHROME_FULL);
+  assert.deepEqual(buildUserAgentMetadata(undefined), fallback);
+  assert.deepEqual(buildUserAgentMetadata(''), fallback);
+  assert.deepEqual(buildUserAgentMetadata('invalid'), fallback);
 });
 
 test('XHR 头与页面头的区别符合浏览器行为', () => {

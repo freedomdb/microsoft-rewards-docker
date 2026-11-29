@@ -294,3 +294,48 @@ export function buildQuestSubtaskUpdate({
     attempts: Math.max(0, Number(previous?.attempts || 0)) + 1
   };
 }
+
+/**
+ * 打孔卡整卡时间锁门控。
+ *
+ * 月度打孔卡是「完成一项、24 小时后解锁下一项」：只给刚推进的那一项记冷却，
+ * 下一项的解锁时刻无处可查，后续每趟运行都会启动浏览器整趟白跑。
+ * 这里用保留键把「整卡最早解锁时刻」和子任务状态存放在一起（subtaskState），
+ * 运行前先查门控，未到期整卡跳过。键以 __ 开头，任何把 subtaskState 的键
+ * 当真实子任务遍历的地方都应跳过它。
+ */
+export const QUEST_GATE_KEY = '__gateUntil';
+
+const QUEST_GATE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+export function buildQuestGateUpdate({ previous = null, now = Date.now(), questId = '' } = {}) {
+  return {
+    ...buildQuestSubtaskUpdate({
+      previous,
+      result: 'gate',
+      progressBefore: null,
+      progressAfter: null,
+      verification: '',
+      now,
+      cooldownMs: QUEST_GATE_COOLDOWN_MS
+    }),
+    // 门控只属于写下它的那张卡：调用方若把多张卡的 updates 合并存档，
+    // 靠 questId 区分归属，避免一张卡的锁误锁另一张。
+    questId: String(questId || '')
+  };
+}
+
+export function isQuestGated(runtimeState, now = Date.now()) {
+  return isQuestSubtaskCoolingDown(runtimeState?.[QUEST_GATE_KEY], now);
+}
+
+/**
+ * 某张卡当前的门控解锁时刻（epoch ms）；未被门控或门控不属于这张卡时返回 0。
+ */
+export function questGateUntil(runtimeState, questId = '', now = Date.now()) {
+  const gate = runtimeState?.[QUEST_GATE_KEY];
+  if (!gate || !isQuestSubtaskCoolingDown(gate, now)) return 0;
+  const gateQuestId = String(gate.questId || '');
+  if (gateQuestId && questId && gateQuestId !== String(questId)) return 0;
+  return Number(gate.cooldownUntil) || 0;
+}
