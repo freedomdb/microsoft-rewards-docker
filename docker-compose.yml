@@ -11,7 +11,7 @@ services:
     ports:
       - "5308:5308"
     environment:
-      - TZ=Asia/Shanghai
+      - TZ=America/New_York
       - PORT=5308
       - EPIC_VISIBLE=${EPIC_VISIBLE:-1}
       - VNC_ENABLED=${VNC_ENABLED:-1}

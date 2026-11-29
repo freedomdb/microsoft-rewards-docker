@@ -59,7 +59,7 @@ const DEFAULT_CONFIG = {
     proxyUrl: '',
     proxies: [],
     defaultProxyId: '',
-    lockRegion: true
+    lockRegion: false
   },
   tasks: {
     sign: true,
