@@ -2869,7 +2869,7 @@ export class TaskManager {
     stagnation.observe(Number(curSearch) || 0);
     // 计划次数按每次 +3 分估算只作上限（实际 +5 的账号靠回读达标提前收尾）；
     // 旧实现写死最多 7 次（21 分），轻量模式下永远打不满搜索任务。
-    const searchCount = Math.max(1, Math.min(Math.ceil(neededPoints / 3), 20));
+    const searchCount = Math.max(1, Math.min(Math.ceil(neededPoints / 3), 100));
     // 与拟人模式共用全局搜索节奏，并同样受 40 分钟搜索预算约束
     const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
     const wantedIntervalSec = isTurbo ? 2 : clamp(Number(globalCfg.tasks?.searchIntervalSec ?? 60) || 60, 60, 120);
@@ -2972,7 +2972,7 @@ export class TaskManager {
     this.running = true;
     logger.setAccountContext('');
     const startTime = Date.now();
-    const activeTurbo = this.turboMode;
+    const activeTurbo = this.turboMode || configManager.get()?.tasks?.turboAlways === true;
     if (this.turboMode) {
       this.turboMode = false;
       logger.log('⚡', '本次任务已启用【极速模式】（仅对本次任务生效，已自动重置为关闭状态）');
