@@ -13,8 +13,8 @@
   --glass-highlight: rgba(255, 255, 255, 0.5);
   --glass-shadow: rgba(0, 0, 0, 0.42);
   --glass-inner-surface: rgba(255, 255, 255, 0.045);
-  --glass-opacity: 0.65;
-  --glass-blur: 20px;
+  --glass-opacity: 1;
+  --glass-blur: 0px;
   --border-glow-intensity: 1.0;
   --liquid-sheen-intensity: 1.0;
   --rim-half: 34deg;
@@ -83,8 +83,8 @@ body {
       rgba(255, 255, 255, calc(0.045 * var(--liquid-sheen-intensity) * var(--glass-local-sheen))) 100%
     ),
     rgba(var(--glass-surface-rgb), var(--glass-opacity));
-  backdrop-filter: blur(var(--glass-blur)) saturate(175%) contrast(108%);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(175%) contrast(108%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   border: 1px solid var(--glass-border);
   border-radius: 18px;
   position: relative;
@@ -291,7 +291,7 @@ body.mouse-follow-enabled .glass-surface::before {
   border: 1px solid var(--border-color);
   border-radius: 12px;
   background: var(--card-bg);
-  backdrop-filter: blur(20px);
+  backdrop-filter: none;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
   position: relative;
   overflow: hidden;
@@ -389,7 +389,7 @@ body.mouse-follow-enabled .glass-surface::before {
   min-width: 250px;
   max-width: 320px;
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(24px);
+  backdrop-filter: none;
   z-index: 120;
   opacity: 0;
   pointer-events: none;
@@ -500,7 +500,7 @@ body.mouse-follow-enabled .glass-surface::before {
   color: #fff;
   font-size: 10px;
   font-weight: 800;
-  backdrop-filter: blur(8px);
+  backdrop-filter: none;
 }
 
 .epic-game-free-tag.tag-now {
@@ -1045,7 +1045,7 @@ body.mouse-follow-enabled .glass-surface::before {
   border: 1px solid var(--border-color);
   border-radius: 999px;
   padding: 8px 14px;
-  backdrop-filter: blur(20px);
+  backdrop-filter: none;
 }
 
 .ms-toolbar-scope-badge {
@@ -1155,7 +1155,7 @@ body.mouse-follow-enabled .glass-surface::before {
 /* Master Header Dashboard */
 .header {
   background: var(--card-bg);
-  backdrop-filter: blur(20px);
+  backdrop-filter: none;
   border: 1px solid var(--border-color);
   border-radius: 14px;
   padding: 10px 18px;
@@ -1835,7 +1835,7 @@ body.mouse-follow-enabled .glass-surface::before {
   padding: 6px;
   min-width: 175px;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(20px);
+  backdrop-filter: none;
   z-index: 100;
   display: none;
   flex-direction: column;
@@ -2122,7 +2122,7 @@ body.account-column-resizing * {
   border: 1px solid rgba(56, 189, 248, 0.35);
   background: rgba(15, 23, 42, 0.97);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.68), 0 0 24px rgba(56, 189, 248, 0.16);
-  backdrop-filter: blur(18px);
+  backdrop-filter: none;
   pointer-events: auto;
 }
 
@@ -2547,7 +2547,7 @@ body.account-column-resizing * {
 
 .hero-card {
   background: var(--card-bg);
-  backdrop-filter: blur(20px);
+  backdrop-filter: none;
   border: 1px solid var(--border-color);
   border-radius: 18px;
   padding: 18px;
@@ -2611,7 +2611,7 @@ body.account-column-resizing * {
 /* Section Card */
 .section-card {
   background: var(--card-bg);
-  backdrop-filter: blur(20px);
+  backdrop-filter: none;
   border: 1px solid var(--border-color);
   border-radius: 20px;
   padding: 26px 28px;
@@ -3379,7 +3379,7 @@ body.account-column-resizing * {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(8px);
+  backdrop-filter: none;
   display: none;
   align-items: center;
   justify-content: center;
@@ -3489,7 +3489,7 @@ body.account-column-resizing * {
   justify-content: center;
   padding: 24px;
   background: rgba(3, 7, 18, 0.72);
-  backdrop-filter: blur(10px);
+  backdrop-filter: none;
 }
 
 .celebration-layer.show {
@@ -4658,7 +4658,7 @@ body.account-column-resizing * {
   z-index: 999999;
   pointer-events: none;
   background: rgba(15, 23, 42, 0.96);
-  backdrop-filter: blur(20px);
+  backdrop-filter: none;
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 14px;
   padding: 12px 16px;

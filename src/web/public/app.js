@@ -171,19 +171,19 @@ document.addEventListener('DOMContentLoaded', () => {
 // =========================================================================
 
 const DEFAULT_VISUAL_CONFIG = {
-  bgEnabled: true,
+  bgEnabled: false,
   bgStyle: 'grainient',
   colorTheme: 'aurora',
   bgSpeed: 1.0,
-  bgNoise: 25,
-  mouseTurbulence: 100,
-  cardOpacity: 65,
-  cardBlur: 20,
-  borderGlow: 100,
-  liquidSheen: 100,
-  mouseFollow: true,
+  bgNoise: 0,
+  mouseTurbulence: 0,
+  cardOpacity: 100,
+  cardBlur: 0,
+  borderGlow: 0,
+  liquidSheen: 0,
+  mouseFollow: false,
   rimSpread: 34,
-  cardTilt: true
+  cardTilt: false
 };
 
 const THEME_ACCENT_COLORS = {
@@ -348,6 +348,18 @@ function applyVisualConfig(cfg = {}) {
   const v = currentVisualConfig;
   v.colorTheme = normalizeColorTheme(v.colorTheme);
   v.bgStyle = normalizeBgStyle(v.bgStyle);
+
+  // 朴素模式（2026-11-30 定版）：不管存量配置存了什么，一律关掉所有占 CPU 的动态渲染——
+  // WebGL 动态背景、卡片磨砂模糊、边缘高光、液态流光、鼠标跟随、3D 倾斜、噪点与湍流全关，卡片实色。
+  v.bgEnabled = false;
+  v.bgNoise = 0;
+  v.mouseTurbulence = 0;
+  v.cardOpacity = 100;
+  v.cardBlur = 0;
+  v.borderGlow = 0;
+  v.liquidSheen = 0;
+  v.mouseFollow = false;
+  v.cardTilt = false;
 
   // 兼容小数格式归一化为百分比整数
   if (typeof v.cardOpacity === 'number' && v.cardOpacity > 0 && v.cardOpacity <= 1) v.cardOpacity = Math.round(v.cardOpacity * 100);
@@ -617,6 +629,8 @@ function enhanceGlassSurfaces(root = document) {
 }
 
 function initLiquidMouseFollower() {
+  // 朴素模式（2026-11-30 定版）：鼠标跟随高光与 3D 倾斜已关，不再装 MutationObserver 与 mousemove 逐卡测距循环。
+  return;
   enhanceGlassSurfaces();
   let cards = [];
   const updateCardsList = () => {
