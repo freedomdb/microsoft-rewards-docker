@@ -5005,7 +5005,7 @@ async function fetchConfig() {
 }
 
 // ===== 全局搜索节奏（任务与防风控） =====
-const SEARCH_MAX_ROUNDS = 20;            // 单账号最多 20 次搜索（60 分 ÷ 3 分/次）
+const SEARCH_MAX_ROUNDS = 50;            // 单账号最多 50 次搜索（与引擎上限对齐：缺口 ÷ 5 分/次，满了自动停）
 const SEARCH_WINDOW_MAX_SEC = 40 * 60;   // 1 小时档位中为启动随机与其他任务预留 20 分钟
 const SEARCH_INTERVAL_MIN = 60;          // 安全下限：基础间隔（秒）
 const SEARCH_INTERVAL_MAX = 120;
