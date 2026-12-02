@@ -25,7 +25,7 @@
     "express": "^4.21.2",
     "http-proxy": "^1.18.1",
     "https-proxy-agent": "^7.0.6",
-    "node-cron": "^3.0.3",
+    "node-cron": "^4.6.0",
     "patchright-core": "^1.64.0",
     "socks": "^2.8.10",
     "socks-proxy-agent": "^8.0.5"
